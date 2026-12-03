@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 TENANT_ID = "18eb006b-c3c8-4a72-93cd-fe4b293f82ee"
 CLIENT_ID = "9c1ea326-ad68-4179-9057-7b08a03f53a1"
 REDIRECT_URI = "http://localhost:8080"
-SCOPE = "offline_access User.Read Team.ReadBasic.All Channel.ReadBasic.All"
+SCOPE = "offline_access Chat.Read User.Read Team.ReadBasic.All Channel.ReadBasic.All"
 HOST = "127.0.0.1"
 PORT = 8080
 
