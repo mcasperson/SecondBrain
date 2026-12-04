@@ -1,5 +1,6 @@
 package secondbrain.domain.tools.slackzengoogle;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.google.common.collect.ImmutableList;
 import io.smallrye.common.annotation.Identifier;
@@ -45,6 +46,7 @@ import secondbrain.domain.tools.salesforce.Salesforce;
 import secondbrain.domain.tools.salesforce.SalesforceAccountDetails;
 import secondbrain.domain.tools.slack.SlackChannel;
 import secondbrain.domain.tools.slack.SlackSearch;
+import secondbrain.domain.tools.teams.TeamsChat;
 import secondbrain.domain.tools.zendesk.ZenDeskOrganization;
 import secondbrain.domain.yaml.YamlDeserializer;
 import secondbrain.infrastructure.llm.LlmClient;
@@ -127,7 +129,7 @@ public class MultiSlackZenGoogle implements Tool<Void> {
     private static final int BATCH_SIZE = 10;
     private static final String INSTRUCTIONS = """
             You are helpful agent.
-            You are given the contents of a multiple Slack channels, Google Documents, PlanHat activities, Gong calls, Salesforce emails, and the help desk tickets from ZenDesk.
+            You are given the contents of a multiple Slack channels, Microsoft Teams chats, Google Documents, PlanHat activities, Gong calls, Salesforce emails, and the help desk tickets from ZenDesk.
             You must answer the prompt based on the information provided.
             """;
 
@@ -139,6 +141,9 @@ public class MultiSlackZenGoogle implements Tool<Void> {
 
     @Inject
     private SlackSearch slackSearch;
+
+    @Inject
+    private TeamsChat teamsChat;
 
     @Inject
     private GoogleDocs googleDocs;
@@ -344,6 +349,7 @@ public class MultiSlackZenGoogle implements Tool<Void> {
     private String getInstructions(final List<RagDocumentContext<Void>> individualContexts) {
         return INSTRUCTIONS
                 + getAdditionalSlackInstructions(individualContexts)
+                + getAdditionalTeamsInstructions(individualContexts)
                 + getAdditionalPlanHatInstructions(individualContexts)
                 + getAdditionalGoogleDocsInstructions(individualContexts)
                 + getAdditionalGongInstructions(individualContexts)
@@ -353,6 +359,7 @@ public class MultiSlackZenGoogle implements Tool<Void> {
 
     private List<RagDocumentContext<Void>> validateSufficientContext(final List<RagDocumentContext<Void>> ragContext, final MultiSlackZenGoogleConfig.LocalArguments parsedArgs) {
         if (slackContextCount(ragContext)
+                + teamsContextCount(ragContext)
                 + zenDeskContextCount(ragContext)
                 + planhatContextCount(ragContext)
                 + gongContextCount(ragContext)
@@ -411,6 +418,25 @@ public class MultiSlackZenGoogle implements Tool<Void> {
         }
 
         return "";
+    }
+
+    /**
+     * If there are no Teams messages to include in the prompt, make a note in the system prompt to ignore any reference to Teams messages.
+     */
+    private String getAdditionalTeamsInstructions(@Nullable final List<RagDocumentContext<Void>> ragContext) {
+        if (teamsContextCount(ragContext) == 0) {
+            return "No " + teamsChat.getContextLabel() + " are available. You will be penalized for referencing any " + teamsChat.getContextLabel() + " in the response.";
+        }
+
+        return "";
+    }
+
+    private long teamsContextCount(@Nullable final List<RagDocumentContext<Void>> ragContext) {
+        if (ragContext == null) {
+            return 0;
+        }
+
+        return ragContext.stream().filter(ragDoc -> ragDoc.contextLabel().contains(teamsChat.getContextLabel())).count();
     }
 
     private long slackContextCount(@Nullable final List<RagDocumentContext<Void>> ragContext) {
@@ -510,6 +536,7 @@ public class MultiSlackZenGoogle implements Tool<Void> {
                 () -> getGongContext(positionalEntity, parsedArgs, prompt, context),
                 () -> getZenContext(positionalEntity, parsedArgs, prompt, context),
                 () -> getSlackContext(positionalEntity, parsedArgs, prompt, context),
+                () -> getTeamsChatContext(positionalEntity, parsedArgs, prompt, context),
                 () -> getGoogleContext(positionalEntity, parsedArgs, prompt, context),
                 () -> getPlanhatContext(positionalEntity, parsedArgs, prompt, context),
                 () -> getSalesforceContext(positionalEntity, parsedArgs, prompt, context),
@@ -865,6 +892,35 @@ public class MultiSlackZenGoogle implements Tool<Void> {
                 .toList();
     }
 
+    private List<RagDocumentContext<Void>> getTeamsChatContext(final PositionalEntity positionalEntity, final MultiSlackZenGoogleConfig.LocalArguments parsedArgs, final String prompt, final Map<String, String> context) {
+        logger.fine("Getting Teams chat for " + positionalEntity.entity().name() + " " + positionalEntity.position + " of " + positionalEntity.total);
+
+        final EnvironmentSettings envSettings = new HashMapEnvironmentSettings(context)
+                .add(CommonArguments.ENTITY_NAME_CONTEXT_ARG, positionalEntity.entity().name())
+                .addToolCall(getName(), positionalEntity.entity().name());
+
+        return positionalEntity.entity().getTeamsChat()
+                .stream()
+                .map(chatName -> List.of(
+                        new ToolArgs(CommonArguments.CONTENT_RATING_QUESTION_ARG, parsedArgs.getIndividualContextFilterQuestion(), true),
+                        new ToolArgs(CommonArguments.CONTEXT_FILTER_MINIMUM_RATING_ARG, parsedArgs.getIndividualContextFilterMinimumRating() + "", true),
+                        new ToolArgs(CommonArguments.DEFAULT_RATING_ARG, parsedArgs.getDefaultRating() + "", true),
+                        new ToolArgs(TeamsChat.TEAMS_CHAT_ARG, chatName, true),
+                        new ToolArgs(CommonArguments.KEYWORDS_ARG, String.join(",", parsedArgs.getKeywords()), true),
+                        new ToolArgs(CommonArguments.KEYWORD_WINDOW_ARG, parsedArgs.getKeywordWindow().toString(), true),
+                        new ToolArgs(CommonArguments.DAYS_ARG, "" + parsedArgs.getDays(), true)))
+                .flatMap(args -> Try.of(() -> teamsChat.getContext(envSettings, List.of(prompt), args))
+                        // We continue on even if one tool fails, so log and swallow the exception
+                        .onFailure(InternalFailure.class, ex -> logger.info("Teams chat failed, ignoring: " + exceptionHandler.getExceptionMessage(ex)))
+                        .onFailure(ExternalFailure.class, ex -> logger.warning("Teams chat failed, ignoring: " + exceptionHandler.getExceptionMessage(ex)))
+                        .getOrElse(List::of)
+                        .stream())
+                // The context label is updated to include the entity name
+                .map(ragDoc -> ragDoc.updateContextLabel(positionalEntity.entity().name() + " " + ragDoc.contextLabel()))
+                .map(RagDocumentContext::convertToRagDocumentContextVoid)
+                .toList();
+    }
+
     private List<RagDocumentContext<Void>> getZenContext(final PositionalEntity positionalEntity, final MultiSlackZenGoogleConfig.LocalArguments parsedArgs, final String prompt, final Map<String, String> context) {
         logger.fine("Getting ZenDesk tickets for " + positionalEntity.entity().name() + " " + positionalEntity.position + " of " + positionalEntity.total);
 
@@ -942,7 +998,16 @@ public class MultiSlackZenGoogle implements Tool<Void> {
     @JsonIgnoreProperties(ignoreUnknown = true)
     record Entity(String name, List<String> zendesk, List<String> slack, List<String> googledocs, List<String> planhat,
                   List<String> salesforce,
+                  // Accepts either a single chat name or a list of chat names
+                  @JsonFormat(with = JsonFormat.Feature.ACCEPT_SINGLE_VALUE_AS_ARRAY) List<String> teamschat,
                   boolean disabled) {
+        public List<String> getTeamsChat() {
+            return Objects.requireNonNullElse(teamschat, List.<String>of())
+                    .stream()
+                    .filter(StringUtils::isNotBlank)
+                    .toList();
+        }
+
         public List<String> getSlack() {
             return Objects.requireNonNullElse(slack, List.<String>of())
                     .stream()

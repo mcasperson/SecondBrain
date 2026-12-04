@@ -47,6 +47,7 @@ import secondbrain.domain.tools.salesforce.Salesforce;
 import secondbrain.domain.tools.salesforce.SalesforceAccountDetails;
 import secondbrain.domain.tools.slack.SlackChannel;
 import secondbrain.domain.tools.slack.SlackSearch;
+import secondbrain.domain.tools.teams.TeamsChat;
 import secondbrain.domain.tools.zendesk.ZenDeskOrganization;
 import secondbrain.domain.yaml.YamlDeserializerJackson;
 import secondbrain.infrastructure.llm.LlmClient;
@@ -76,7 +77,7 @@ import static org.mockito.Mockito.*;
 @AddBeanClasses(LoggingExceptionHandler.class)
 @AddBeanClasses(Loggers.class)
 // The downstream tools are replaced by mocks from producer methods
-@ExcludeBeanClasses({SlackChannel.class, SlackSearch.class, GoogleDocs.class, PlanHat.class, PlanHatUsage.class,
+@ExcludeBeanClasses({SlackChannel.class, SlackSearch.class, TeamsChat.class, GoogleDocs.class, PlanHat.class, PlanHatUsage.class,
         ZenDeskOrganization.class, Gong.class, Salesforce.class, SalesforceAccountDetails.class, RatingTool.class, Keywords.class})
 class MultiSlackZenGoogleUnitTest {
     private static final String DIRECTORY_URL = "https://example.org/directory.yaml";
@@ -97,6 +98,7 @@ class MultiSlackZenGoogleUnitTest {
 
     private final SlackChannel slackChannel = labelled(SlackChannel.class, "Slack Messages");
     private final SlackSearch slackSearch = labelled(SlackSearch.class, "Slack Search");
+    private final TeamsChat teamsChat = labelled(TeamsChat.class, "Microsoft Teams Messages");
     private final GoogleDocs googleDocs = labelled(GoogleDocs.class, "Google Document");
     private final PlanHat planHat = labelled(PlanHat.class, "PlanHat Activity");
     private final PlanHatUsage planHatUsage = labelled(PlanHatUsage.class, "PlanHat Usage");
@@ -118,6 +120,11 @@ class MultiSlackZenGoogleUnitTest {
     @Produces
     SlackSearch produceSlackSearch() {
         return slackSearch;
+    }
+
+    @Produces
+    TeamsChat produceTeamsChat() {
+        return teamsChat;
     }
 
     @Produces
@@ -428,6 +435,60 @@ class MultiSlackZenGoogleUnitTest {
     }
 
     @Test
+    void teamsChatIsQueriedForEachChatNameInTheDirectory() {
+        stubAllSources();
+        files.put(DIRECTORY_URL, """
+                entities:
+                  - name: Acme
+                    salesforce: [sf1]
+                    teamschat: [Acme Chat, Acme Support]
+                """);
+        when(teamsChat.getContext(any(), any(), any())).thenReturn(List.of(doc("TeamsChat", "Microsoft Teams Messages from Acme Chat", "teams text")));
+
+        final List<RagDocumentContext<Void>> context = tool.getContext(Map.of(), List.of(PROMPT), args(CommonArguments.DAYS_ARG, "14"));
+
+        final ArgumentCaptor<Map<String, String>> env = envCaptor();
+        final ArgumentCaptor<List<ToolArgs>> teamsArgs = argsCaptor();
+        verify(teamsChat, times(2)).getContext(env.capture(), eq(List.of(PROMPT)), teamsArgs.capture());
+        assertEquals("Acme", env.getValue().get(CommonArguments.ENTITY_NAME_CONTEXT_ARG));
+        assertEquals(List.of("Acme Chat", "Acme Support"), teamsArgs.getAllValues().stream()
+                .map(a -> asMap(a).get(TeamsChat.TEAMS_CHAT_ARG))
+                .toList());
+        assertEquals("14", asMap(teamsArgs.getValue()).get(CommonArguments.DAYS_ARG));
+        assertEquals(List.of("Acme Microsoft Teams Messages from Acme Chat", "Acme Microsoft Teams Messages from Acme Chat"),
+                context.stream()
+                        .filter(c -> c.tool().equals("TeamsChat"))
+                        .map(RagDocumentContext::contextLabel)
+                        .toList());
+    }
+
+    @Test
+    void teamsChatAcceptsASingleChatName() {
+        stubAllSources();
+        files.put(DIRECTORY_URL, """
+                entities:
+                  - name: Acme
+                    salesforce: [sf1]
+                    teamschat: Acme Chat
+                """);
+
+        tool.getContext(Map.of(), List.of(PROMPT), args());
+
+        final ArgumentCaptor<List<ToolArgs>> teamsArgs = argsCaptor();
+        verify(teamsChat).getContext(any(), any(), teamsArgs.capture());
+        assertEquals("Acme Chat", asMap(teamsArgs.getValue()).get(TeamsChat.TEAMS_CHAT_ARG));
+    }
+
+    @Test
+    void teamsChatIsNotQueriedWhenTheEntityHasNoChat() {
+        stubAllSources();
+
+        tool.getContext(Map.of(), List.of(PROMPT), args());
+
+        verify(teamsChat, never()).getContext(any(), any(), any());
+    }
+
+    @Test
     void failingSourceDoesNotPreventOtherSourcesFromContributing() {
         stubAllSources();
         when(slackChannel.getContext(any(), any(), any())).thenThrow(new ExternalFailure("slack is down"));
@@ -459,6 +520,7 @@ class MultiSlackZenGoogleUnitTest {
         assertNotNull(request);
         final String instructions = Objects.requireNonNull(request.instructions());
         assertTrue(instructions.contains("No Slack Messages are available."));
+        assertTrue(instructions.contains("No Microsoft Teams Messages are available."));
         assertTrue(instructions.contains("No Google Document are available."));
         assertTrue(instructions.contains("No PlanHat Activity are available."));
         assertTrue(instructions.contains("No Gong Call are available."));

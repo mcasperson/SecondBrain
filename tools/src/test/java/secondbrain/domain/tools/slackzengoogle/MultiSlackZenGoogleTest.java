@@ -55,6 +55,9 @@ import secondbrain.domain.tools.rating.RatingTool;
 import secondbrain.domain.tools.salesforce.Salesforce;
 import secondbrain.domain.tools.salesforce.SalesforceAccountDetails;
 import secondbrain.domain.tools.slack.SlackChannel;
+import secondbrain.domain.tools.teams.TeamsChat;
+import secondbrain.infrastructure.teams.MicrosoftTeams;
+import secondbrain.infrastructure.teams.MicrosoftTeamsMock;
 import secondbrain.domain.tools.slack.SlackSearch;
 import secondbrain.domain.tools.zendesk.SanitizeOrganization;
 import secondbrain.domain.tools.zendesk.ZenDeskIndividualTicket;
@@ -94,6 +97,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 // Sub-tools
 @AddBeanClasses(SlackChannel.class)
 @AddBeanClasses(SlackSearch.class)
+@AddBeanClasses(TeamsChat.class)
 @AddBeanClasses(ZenDeskOrganization.class)
 @AddBeanClasses(GoogleDocs.class)
 @AddBeanClasses(GoogleDocsClientProducer.class)
@@ -217,6 +221,13 @@ class MultiSlackZenGoogleTest {
     @ApplicationScoped
     public SlackClient produceSlackClient() {
         return new SlackClientMock();
+    }
+
+    @Produces
+    @Preferred
+    @ApplicationScoped
+    public MicrosoftTeams produceMicrosoftTeams() {
+        return new MicrosoftTeamsMock();
     }
 
     @Produces
