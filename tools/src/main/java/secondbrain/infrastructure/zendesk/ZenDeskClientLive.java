@@ -4,8 +4,6 @@ import com.google.common.util.concurrent.RateLimiter;
 import io.vavr.control.Try;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
-import jakarta.ws.rs.client.Client;
-import jakarta.ws.rs.client.ClientBuilder;
 import org.apache.commons.codec.digest.DigestUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
@@ -17,14 +15,12 @@ import secondbrain.domain.mutex.Mutex;
 import secondbrain.domain.persist.LocalStorage;
 import secondbrain.domain.response.ResponseValidation;
 import secondbrain.domain.web.ClientConstructor;
-import secondbrain.infrastructure.planhat.api.Conversation;
 import secondbrain.infrastructure.zendesk.api.*;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
-import java.util.concurrent.TimeUnit;
 import java.util.logging.Logger;
 
 import static java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME;
@@ -158,7 +154,7 @@ public class ZenDeskClientLive implements ZenDeskClient {
         final ZenDeskTicket[] value = localStorage.getOrPutObject(
                 ZenDeskClientLive.class.getSimpleName(),
                 source,
-                DigestUtils.sha256Hex(url + query + maxPage),
+                hash,
                 ttlSeconds,
                 ZenDeskTicket[].class,
                 () -> getTicketsApi(authorization, url, query, maxPage)).result();
@@ -183,7 +179,7 @@ public class ZenDeskClientLive implements ZenDeskClient {
     /**
      * ZenDesk has API rate limits measured in requests per minute, so we
      * attempt to retry a few times with a delay.
-     *
+     * <p>
      * Uses an iterative approach instead of recursion to avoid O(N²) memory from
      * stacked ArrayUtils.addAll intermediate arrays and deep recursion stack frames.
      */
