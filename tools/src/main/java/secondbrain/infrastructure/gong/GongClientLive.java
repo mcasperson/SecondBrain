@@ -75,7 +75,7 @@ public class GongClientLive implements GongClient {
             @Nullable final String toDateTime) {
         // Build a "to" date for the cache key
         final String toDateTimeFinal = StringUtils.isBlank(toDateTime)
-                ? OffsetDateTime.now(ZoneId.systemDefault()).truncatedTo(ChronoUnit.DAYS).format(ISO_OFFSET_DATE_TIME)
+                ? OffsetDateTime.now(ZoneId.systemDefault()).truncatedTo(ChronoUnit.DAYS).plusDays(1).minusSeconds(1).format(ISO_OFFSET_DATE_TIME)
                 : toDateTime;
 
         final String hash = DigestUtils.sha256Hex(fromDateTime + toDateTimeFinal + callId);

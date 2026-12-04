@@ -132,7 +132,7 @@ class GongClientLiveTest {
 
     @Test
     void getCallsExtensiveDefaultsTheEndDateToTodayAndOmitsBlankFilters() {
-        final String today = OffsetDateTime.now(ZoneId.systemDefault()).truncatedTo(ChronoUnit.DAYS).format(ISO_OFFSET_DATE_TIME);
+        final String today = OffsetDateTime.now(ZoneId.systemDefault()).truncatedTo(ChronoUnit.DAYS).plusDays(1).minusSeconds(1).format(ISO_OFFSET_DATE_TIME);
         http.enqueue(FakeJaxRs.response(200, page("", call("c1"))));
 
         client.getCallsExtensive("", "", "user", "pass", "", null);

@@ -942,8 +942,10 @@ class GongConfig {
             }
 
             return OffsetDateTime.now(ZoneId.systemDefault())
-                    // truncate to the day to increase the chances of getting a cache hit
+                    // use the end of the day, which is stable to increase the chances of getting a cache hit
                     .truncatedTo(ChronoUnit.DAYS)
+                    .plusDays(1)
+                    .minusSeconds(1)
                     .format(ISO_OFFSET_DATE_TIME);
         }
 
