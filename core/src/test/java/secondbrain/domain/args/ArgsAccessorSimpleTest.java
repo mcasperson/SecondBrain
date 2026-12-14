@@ -189,6 +189,20 @@ class ArgsAccessorSimpleTest {
     }
 
     @Test
+    void argumentListKeepsEscapedCommasInValues() {
+        final List<Argument> result = accessor.getArgumentList(config(Optional.empty()), args("Daiichi Sankyo Company\\, Limited, Acme", false), Map.of(), NAME, CONTEXT_NAME, "");
+
+        assertEquals(List.of(new Argument("Daiichi Sankyo Company, Limited", false), new Argument("Acme", false)), result);
+    }
+
+    @Test
+    void argumentListKeepsEscapedCommasInConfigValues() {
+        final List<Argument> result = accessor.getArgumentList(config(Optional.of("a\\,b,c")), List.of(), Map.of(), NAME, CONTEXT_NAME, "");
+
+        assertEquals(List.of(new Argument("a,b", true), new Argument("c", true)), result);
+    }
+
+    @Test
     void argumentListUsesTheSamePrecedenceAndTrust() {
         assertEquals(List.of(new Argument("c1", true), new Argument("c2", true)),
                 accessor.getArgumentList(config(Optional.of("c1,c2")), args("a1", false), Map.of(CONTEXT_NAME, "x1"), NAME, CONTEXT_NAME, ""));

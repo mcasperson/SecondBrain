@@ -46,7 +46,8 @@ public interface ArgsAccessor {
      * @param arguments    The list of arguments
      * @param argName      The name of the argument to return
      * @param defaultValue The default value to return if the argument is not found
-     * @return The argument, or the default value if the argument was not found
+     * @return The comma separated values of the argument, or the default value if the argument was not found.
+     * A comma can be included in a value by escaping it as {@code \,}.
      */
     List<Argument> getArgumentList(
             @Nullable ArgsAccessorSystemProperty systemProperty,

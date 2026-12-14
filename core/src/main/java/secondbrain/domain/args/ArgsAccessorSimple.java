@@ -71,7 +71,9 @@ public class ArgsAccessorSimple implements ArgsAccessor {
             final String defaultValue) {
         final Argument argument = getArgument(systemProperty, arguments, context, argName, contextName, defaultValue);
         final String fixedValue = Objects.requireNonNullElse(argument.value(), "");
-        return Arrays.stream(fixedValue.split(","))
+        // Split on commas that are not escaped with a backslash, then unescape the remaining commas
+        return Arrays.stream(fixedValue.split("(?<!\\\\),"))
+                .map(v -> v.replace("\\,", ","))
                 .map(String::trim)
                 .filter(StringUtils::isNotBlank)
                 .map(v -> new Argument(v, argument.trusted()))
