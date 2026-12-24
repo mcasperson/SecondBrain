@@ -6,6 +6,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.apache.commons.lang3.StringUtils;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
+import org.jspecify.annotations.Nullable;
 import secondbrain.domain.args.ArgsAccessor;
 import secondbrain.domain.files.FileWriter;
 import secondbrain.domain.files.PathBuilder;
@@ -60,6 +61,15 @@ public class DefaultPromptHandlerOutput implements PromptHandlerOutput {
     @ConfigProperty(name = "sb.output.file")
     private Optional<String> file;
 
+    /**
+     * Set to true to print and save responses, annotations, and intermediate results without redacting them. This can
+     * not be overridden by the context, as the context may be supplied by the caller. It has no effect on the
+     * redaction of LLM prompts, the cache, or the logs.
+     */
+    @Inject
+    @ConfigProperty(name = "sb.output.disableredaction", defaultValue = "false")
+    private Boolean disableRedaction;
+
     @Inject
     private PathBuilder pathBuilder;
 
@@ -74,6 +84,10 @@ public class DefaultPromptHandlerOutput implements PromptHandlerOutput {
 
     @Inject
     private ArgsAccessor argsAccessor;
+
+    private String redact(@Nullable final String text) {
+        return Objects.requireNonNullElse(disableRedaction ? text : sanitizeDocument.sanitize(text), "");
+    }
 
     private String getOutputFile(final Map<String, String> context) {
         return argsAccessor.getArgument(
@@ -187,13 +201,13 @@ public class DefaultPromptHandlerOutput implements PromptHandlerOutput {
     }
 
     public void printOutput(final PromptHandlerResponse content, final Map<String, String> context) {
-        final String redactedOutput = Objects.requireNonNullElse(sanitizeDocument.sanitize(content.getResponseText()), "");
+        final String redactedOutput = redact(content.getResponseText());
 
         System.out.println(redactedOutput);
 
         if (getPrintAnnotations(context).map(Boolean::valueOf).orElse(true)) {
             if (StringUtils.isNotBlank(content.getAnnotations())) {
-                System.out.println(sanitizeDocument.sanitize(content.getAnnotations()));
+                System.out.println(redact(content.getAnnotations()));
             }
             if (StringUtils.isNotBlank(content.getLinks())) {
                 System.out.println("Links:");
@@ -210,7 +224,7 @@ public class DefaultPromptHandlerOutput implements PromptHandlerOutput {
             return;
         }
 
-        final String annotations = Objects.requireNonNullElse(sanitizeDocument.sanitize(content.getAnnotations() + content.getDebugInfo()), "");
+        final String annotations = redact(content.getAnnotations() + content.getDebugInfo());
 
         if (StringUtils.isNotBlank(annotations)) {
             Try.run(() -> fileWriter.write(pathBuilder.getFilePath(getDirectory(context).get(), getAnnotationsFile(context).get()), annotations))
@@ -247,7 +261,7 @@ public class DefaultPromptHandlerOutput implements PromptHandlerOutput {
             return;
         }
 
-        final String redactedOutput = Objects.requireNonNullElse(sanitizeDocument.sanitize(content.getResponseText()), "");
+        final String redactedOutput = redact(content.getResponseText());
 
         if (getAppendToOutputFile(context).map(Boolean::valueOf).orElse(false)) {
             fileWriter.append(pathBuilder.getFilePath(getDirectory(context).get(), getOutputFile(context)), redactedOutput);
@@ -278,7 +292,7 @@ public class DefaultPromptHandlerOutput implements PromptHandlerOutput {
                 .peek(meta -> logger.info("Saving intermediate result: dir " + getDirectory(context).get() + " file " + meta.filename() + " final path " + pathBuilder.getFilePath(getDirectory(context).get(), meta.filename())))
                 .forEach(meta -> Try.run(() -> fileWriter.write(
                                 pathBuilder.getFilePath(getDirectory(context).get(), meta.filename()),
-                                Objects.requireNonNullElse(sanitizeDocument.sanitize(meta.content()), "")))
+                                redact(meta.content())))
                         .onFailure(e -> logger.severe("Failed to write intermediate result to files: " + e.getMessage())));
     }
 }

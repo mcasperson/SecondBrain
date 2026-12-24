@@ -185,6 +185,27 @@ class DefaultPromptHandlerOutputTest {
     }
 
     @Test
+    void nothingIsRedactedWhenRedactionIsDisabled() {
+        TestConfigUtil.registerConfig(Map.of("sb.output.disableredaction", "true"));
+        final PromptResponseSimple response = new PromptResponseSimple("secret answer", "secret notes", "", "", List.of(),
+                List.of(new IntermediateResult("secret content", "intermediate.md")));
+        final Map<String, String> context = context(
+                "PromptHandlerOutputOutputFile", "answer.md",
+                "PromptHandlerOutputAnnotationsFile", "notes.md");
+
+        output.printOutput(response, context);
+        output.writeOutput(response, context);
+        output.writeAnnotations(response, context);
+        output.saveIntermediateResults(response, context);
+
+        assertEquals("secret answer" + NL + "secret notes" + NL, printed());
+        assertEquals(List.of(
+                new Write("write", path("answer.md"), "secret answer"),
+                new Write("write", path("notes.md"), "secret notes"),
+                new Write("write", path("intermediate.md"), "secret content")), fileWriter.writes);
+    }
+
+    @Test
     void writeOutputDoesNothingWithoutAnOutputFile() {
         output.writeOutput(response("answer", "", "", ""), context());
 
