@@ -102,6 +102,12 @@ public class H2LocalStorage implements LocalStorage {
 
     @PostConstruct
     public void postConstruct() {
+        if (isDisabled()) {
+            // Opening the connection would create the database files, so don't when the cache is disabled
+            logger.fine("Local storage is disabled, not creating the database");
+            return;
+        }
+
         logger.fine("Initializing local storage");
         synchronized (H2LocalStorage.class) {
             if (connection == null) {
