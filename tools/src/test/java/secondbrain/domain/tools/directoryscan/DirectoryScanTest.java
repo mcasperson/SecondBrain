@@ -255,6 +255,34 @@ class DirectoryScanTest {
         assertEquals(List.of("b.md"), fileNames(context));
     }
 
+    private List<String> namesExcluding(final String patterns) {
+        return fileNames(tool.getContext(Map.of(), List.of(PROMPT), args(DirectoryScan.DIRECTORYSCAN_EXCLUDE_FILES, patterns)));
+    }
+
+    @Test
+    void getContextExcludesFilesMatchingAnyPattern() throws IOException {
+        Files.writeString(dir.resolve("d.log"), "Initech signed up.");
+
+        // Patterns without a path match the file name in any directory
+        assertEquals(List.of("b.md", "d.log"), namesExcluding("*.txt"));
+        assertEquals(List.of("a.txt", "c.txt"), namesExcluding("*.md, *.log"));
+        assertEquals(List.of("c.txt"), namesExcluding("a.txt,*.md,d.*"));
+        assertEquals(List.of("a.txt", "b.md", "c.txt", "d.log"), namesExcluding("*.pdf,missing.txt"));
+    }
+
+    @Test
+    void getContextExcludesDirectoriesMatchingAnyPattern() throws IOException {
+        final Path deep = Files.createDirectories(dir.resolve("nested").resolve("deep"));
+        Files.writeString(deep.resolve("d.txt"), "Initech signed up.");
+
+        assertEquals(List.of("a.txt", "b.md"), namesExcluding("nested/**"));
+        assertEquals(List.of("a.txt", "b.md"), namesExcluding("**/nested/**"));
+        assertEquals(List.of("a.txt", "b.md", "c.txt"), namesExcluding("**/deep/**"));
+        assertEquals(List.of("a.txt", "c.txt"), namesExcluding("**/deep/**,*.md"));
+        // The scanned directory itself is not part of the path that is matched
+        assertEquals(List.of("a.txt", "b.md", "c.txt", "d.txt"), namesExcluding(dir.getFileName() + "/**"));
+    }
+
     @Test
     void getContextOnlyIncludesFilesMatchingThePathSpec() {
         assertEquals(List.of("a.txt", "c.txt"), fileNames(tool.getContext(Map.of(), List.of(PROMPT), args(DirectoryScan.DIRECTORYSCAN_PATHSPEC, "*.txt"))));

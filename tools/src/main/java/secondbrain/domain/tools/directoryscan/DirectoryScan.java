@@ -235,13 +235,28 @@ public class DirectoryScan implements Tool<Void> {
     private Try<List<String>> getFiles(final String pathname, final DirectoryScanConfig.LocalArguments parsedArgs) {
         return Try.withResources(() -> Files.walk(Paths.get(pathname)))
                 .of(paths -> paths.filter(Files::isRegularFile)
-                        .filter(path -> parsedArgs.getExcluded().isEmpty() || !parsedArgs.getExcluded().contains(path.getFileName().toString()))
+                        .filter(path -> !isExcluded(Paths.get(pathname), path, parsedArgs.getExcluded()))
                         .filter(path -> parsedArgs.getPathSpec().isEmpty() || parsedArgs.getPathSpec().stream()
                                 .anyMatch(spec -> pathSpec.matches(spec, path.getFileName().toString())))
                         .map(Path::toString)
                         .collect(Collectors.toList()));
     }
 
+
+    /**
+     * A file is excluded if any of the patterns match either its name, e.g. "*.log", or its path relative to the
+     * directory being scanned, e.g. "build/**". Wildcards also match across directories.
+     */
+    private boolean isExcluded(final Path directory, final Path file, final List<String> excluded) {
+        final String fileName = file.getFileName().toString();
+        final String relativePath = directory.relativize(file).toString();
+
+        return excluded.stream().anyMatch(pattern -> pattern.equals(fileName)
+                || pathSpec.matches(pattern, fileName)
+                || pathSpec.matches(pattern, relativePath)
+                // The leading slash lets a pattern starting with two wildcards and a slash match top level directories
+                || pathSpec.matches(pattern, "/" + relativePath));
+    }
 
     private RagMultiDocumentContext<Void> mergeContext(
             final List<String> prompts,
@@ -398,6 +413,10 @@ class DirectoryScanConfig {
     @ConfigProperty(name = "sb.directoryscan.maxfiles")
     private Optional<String> configMaxfiles;
 
+    /**
+     * A comma separated list of Ant style patterns. Files whose name, or path relative to the directory being scanned,
+     * match any pattern are not scanned, e.g. "*.log,build/**,**&#47;node_modules/**".
+     */
     @Inject
     @ConfigProperty(name = "sb.directoryscan.exclude")
     private Optional<String> configExclude;
