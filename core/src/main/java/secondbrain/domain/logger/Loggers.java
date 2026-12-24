@@ -33,16 +33,42 @@ public class Loggers {
     @ConfigProperty(name = "sb.logging.redacted", defaultValue = "false")
     private Boolean redacted;
 
+    /**
+     * Disables all SecondBrain logging, to both the console and SecondBrain.log. This takes precedence over redaction.
+     */
+    @Inject
+    @ConfigProperty(name = "sb.logging.disable", defaultValue = "false")
+    private Boolean disabled;
+
+    /**
+     * Holds a reference to the parent of all SecondBrain loggers, as unreferenced loggers lose their configuration
+     * when they are garbage collected.
+     */
+    @Nullable
+    private Logger parentLogger;
+
     @PostConstruct
     private void init() {
         System.setProperty("java.util.logging.SimpleFormatter.format", "%4$s: %5$s %n");
 
-        if (this.redacted) {
+        if (this.disabled) {
+            // No handlers are created, so SecondBrain.log is not created either
+            disableParentLogger();
+        } else if (this.redacted) {
             configureRedactedHandlers();
         } else {
             configureRegularHandlers();
         }
 
+    }
+
+    /**
+     * Some classes create their own loggers rather than injecting them. Those loggers inherit the default console
+     * handler, so it must be detached as well.
+     */
+    private void disableParentLogger() {
+        this.parentLogger = Logger.getLogger("secondbrain");
+        this.parentLogger.setUseParentHandlers(false);
     }
 
     private void configureRegularHandlers() {
